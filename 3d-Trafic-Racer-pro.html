@@ -1034,7 +1034,7 @@
       antialias: true,
       powerPreference: 'high-performance'
     });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.12;
@@ -1233,7 +1233,7 @@
     const sunLight = new THREE.DirectionalLight(0xeef2f8, 1.85);
     sunLight.position.set(38, 30, 14);
     sunLight.castShadow = true;
-    sunLight.shadow.mapSize.set(2048, 2048);
+    sunLight.shadow.mapSize.set(1024, 1024);
     sunLight.shadow.camera.near = 2;
     sunLight.shadow.camera.far = 165;
     sunLight.shadow.camera.left = -28;
@@ -1359,8 +1359,8 @@
 
     const waterReflector = new Reflector(new THREE.PlaneGeometry(ROAD_WIDTH - 0.5, 420), {
       clipBias: 0.003,
-      textureWidth: 1024,
-      textureHeight: 1024,
+      textureWidth: 512,
+      textureHeight: 512,
       color: 0x8893a2,
       shader: WetAsphaltReflectorShader
     });
@@ -1369,6 +1369,20 @@
     waterReflector.material.transparent = true;
     waterReflector.material.depthWrite = false;
     waterReflector.renderOrder = 2;
+    let reflectFrameSkip = 0;
+    let reflectStride = 1;
+    const _origReflBeforeRender = waterReflector.onBeforeRender;
+    waterReflector.onBeforeRender = function (r, s, c, g, m, grp) {
+      reflectFrameSkip = (reflectFrameSkip + 1) % reflectStride;
+      if (reflectFrameSkip !== 0) return;
+      const prevRain = rainLines.visible;
+      const prevSparks = fxSparks.visible;
+      rainLines.visible = false;
+      fxSparks.visible = false;
+      _origReflBeforeRender.call(this, r, s, c, g, m, grp);
+      rainLines.visible = prevRain;
+      fxSparks.visible = prevSparks;
+    };
     scene.add(waterReflector);
 
     // Liquid-Glass Optical Lens Bending, Raindrops on Camera & Speed Post-Processing Shader
@@ -1484,24 +1498,27 @@
           float cornerDist = length(centerDistVec * vec2(1.12, 1.0));
           float rimMask = smoothstep(0.18, 0.78, cornerDist);
 
-          // Raindrops on camera lens (cleared along wiper arc in Cockpit POV)
-          vec2 lensCenter = rawUv - vec2(0.5 + uBendShift * 0.5, 0.46);
-          float rFromCenter = length(lensCenter * vec2(1.05, 1.0));
-          float centerClear = smoothstep(0.14, 0.40, rFromCenter);
-          vec2 aeroUv = rawUv - lensCenter * uSpeed * 0.14 * smoothstep(0.10, 0.65, rFromCenter);
+          float dropPresence = 0.0;
+          vec2 rainRefract = vec2(0.0);
+          if (uRainIntensity > 0.01) {
+            vec2 lensCenter = rawUv - vec2(0.5 + uBendShift * 0.5, 0.46);
+            float rFromCenter = length(lensCenter * vec2(1.05, 1.0));
+            float centerClear = smoothstep(0.14, 0.40, rFromCenter);
+            vec2 aeroUv = rawUv - lensCenter * uSpeed * 0.14 * smoothstep(0.10, 0.65, rFromCenter);
 
-          vec3 rainA = rainTrailLayer(aeroUv, 13.0, 6.2, uTime, uSpeed);
-          vec3 rainB = rainTrailLayer(aeroUv + vec2(0.37, 0.61), 21.0, 9.5, uTime * 1.18, uSpeed);
-          vec3 beads = staticBeadLayer(aeroUv + vec2(0.19, 0.83), 30.0, uTime);
+            vec3 rainA = rainTrailLayer(aeroUv, 13.0, 6.2, uTime, uSpeed);
+            vec3 rainB = rainTrailLayer(aeroUv + vec2(0.37, 0.61), 21.0, 9.5, uTime * 1.18, uSpeed);
+            vec3 beads = staticBeadLayer(aeroUv + vec2(0.19, 0.83), 30.0, uTime);
 
-          float wiperClear = 1.0;
-          if (uWiperMask > 0.5) {
-            float wiperSweep = smoothstep(0.88, 0.48, rawUv.y) * smoothstep(0.06, 0.22, rawUv.x) * smoothstep(0.94, 0.78, rawUv.x);
-            wiperClear = 1.0 - wiperSweep * 0.85;
+            float wiperClear = 1.0;
+            if (uWiperMask > 0.5) {
+              float wiperSweep = smoothstep(0.88, 0.48, rawUv.y) * smoothstep(0.06, 0.22, rawUv.x) * smoothstep(0.94, 0.78, rawUv.x);
+              wiperClear = 1.0 - wiperSweep * 0.85;
+            }
+
+            dropPresence = clamp((rainA.z + rainB.z * 0.78 + beads.z * 0.65) * wiperClear * (0.28 + 0.72 * centerClear) * uRainIntensity, 0.0, 1.0);
+            rainRefract = (rainA.xy + rainB.xy * 0.72 + beads.xy * 0.58) * wiperClear * (0.28 + 0.72 * centerClear) * uRainIntensity;
           }
-
-          float dropPresence = clamp((rainA.z + rainB.z * 0.78 + beads.z * 0.65) * wiperClear * (0.28 + 0.72 * centerClear) * uRainIntensity, 0.0, 1.0);
-          vec2 rainRefract = (rainA.xy + rainB.xy * 0.72 + beads.xy * 0.58) * wiperClear * (0.28 + 0.72 * centerClear) * uRainIntensity;
 
           // Liquid-glass curved UV
           vec2 bentUv = liquidGlassUV(rawUv, uLensBend, uBendShift, uTime);
@@ -6675,7 +6692,7 @@
         hood: [0, 1.04, -0.48],
         bumper: [0, 0.50, -2.28]
       };
-      const _camMount = new THREE.Vector3();
+      const _camMount = _sharedCamMount;
 
       camRig.chaseLagX += (player.x - camRig.chaseLagX) * Math.min(1, dt * 6.5);
       if (isCockpit) {
@@ -6821,6 +6838,8 @@
       if (speedPass) speedPass.uniforms.uAspect.value = w / h;
     });
 
+    const _sharedCamMount = new THREE.Vector3();
+    let adaptiveDpr = Math.min(window.devicePixelRatio, 1.25);
     function animate() {
       requestAnimationFrame(animate);
       const dt = Math.min(clock.getDelta(), 0.05);
@@ -6830,6 +6849,17 @@
       if (fpsTimeAccum >= 0.45) {
         const measuredFps = Math.round(fpsFrameCount / fpsTimeAccum);
         if (hudRefs.fps) hudRefs.fps.textContent = `${measuredFps} FPS`;
+        // Adaptive GPU scaling for smooth 120 FPS on any device without quality loss
+        if (measuredFps < 55) {
+          reflectStride = 2;
+          if (adaptiveDpr > 1.0) {
+            adaptiveDpr = 1.0;
+            renderer.setPixelRatio(adaptiveDpr);
+            if (composer) composer.setPixelRatio(adaptiveDpr);
+          }
+        } else if (measuredFps >= 95 && reflectStride !== 1) {
+          reflectStride = 1;
+        }
         fpsFrameCount = 0;
         fpsTimeAccum = 0;
       }

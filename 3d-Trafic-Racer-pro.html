@@ -311,23 +311,40 @@
       </div>
     </div>
 
-    <!-- Mobile Touch Pedals & Steer Pads (Visible on touch / narrow screens) -->
-    <div id="mobile-controls" class="flex sm:hidden items-center justify-between gap-2 pointer-events-auto pt-1">
-      <div class="flex gap-2">
-        <button id="touch-left"
-          class="glass-hud active:bg-white/25 w-16 h-14 rounded-2xl flex items-center justify-center text-xl font-black">◀</button>
-        <button id="touch-right"
-          class="glass-hud active:bg-white/25 w-16 h-14 rounded-2xl flex items-center justify-center text-xl font-black">▶</button>
+    <!-- Mobile Touch Steering Wheel & Pedals (Visible on touch / mobile screens) -->
+    <div id="mobile-controls" class="hidden items-end justify-between gap-3 pointer-events-auto pt-1 select-none" style="touch-action:none;">
+      <!-- Interactive Touch Steering Wheel -->
+      <div class="flex flex-col items-center gap-1">
+        <div id="touch-wheel" class="glass-hud relative w-32 h-32 rounded-full flex items-center justify-center border border-white/20 shadow-2xl cursor-grab active:cursor-grabbing" style="touch-action:none;">
+          <svg id="touch-wheel-svg" viewBox="0 0 120 120" class="w-28 h-28 pointer-events-none transition-transform duration-150 ease-out">
+            <circle cx="60" cy="60" r="48" fill="none" stroke="#181c24" stroke-width="12"/>
+            <circle cx="60" cy="60" r="48" fill="none" stroke="rgba(255,255,255,0.18)" stroke-width="1.5"/>
+            <rect x="55" y="6" width="10" height="12" rx="2" fill="#ef4444"/>
+            <path d="M16 60 L44 60 M76 60 L104 60 M60 76 L60 104" stroke="#272c38" stroke-width="10" stroke-linecap="round"/>
+            <circle cx="60" cy="60" r="15" fill="#11151d" stroke="rgba(255,255,255,0.22)" stroke-width="2"/>
+            <circle cx="60" cy="60" r="5" fill="#38bdf8"/>
+          </svg>
+        </div>
       </div>
-      <div class="flex gap-2">
-        <button id="touch-drift"
-          class="glass-hud active:bg-amber-500/35 border-amber-400/40 px-2.5 h-14 rounded-2xl flex items-center justify-center text-[10px] font-black tracking-wider text-amber-300">DRFT</button>
-        <button id="touch-nitro"
-          class="glass-hud active:bg-sky-500/35 border-sky-400/40 px-3 h-14 rounded-2xl flex items-center justify-center text-xs font-black tracking-wider text-sky-300">NOS</button>
-        <button id="touch-brake"
-          class="glass-hud active:bg-red-500/35 border-red-400/40 w-14 h-14 rounded-2xl flex items-center justify-center text-xs font-black text-red-300">BRK</button>
-        <button id="touch-gas"
-          class="glass-hud active:bg-emerald-500/35 border-emerald-400/40 w-16 h-14 rounded-2xl flex items-center justify-center text-xs font-black text-emerald-300">GAS</button>
+
+      <!-- Right Pedals, Drift, NOS & Manual Shift -->
+      <div class="flex flex-col items-end gap-2">
+        <div id="touch-manual-row" class="hidden gap-2">
+          <button id="touch-shift-dn"
+            class="glass-hud active:bg-white/25 px-3 h-10 rounded-xl flex items-center justify-center text-[11px] font-black text-zinc-200">GEAR -</button>
+          <button id="touch-shift-up"
+            class="glass-hud active:bg-white/25 px-3 h-10 rounded-xl flex items-center justify-center text-[11px] font-black text-sky-300">GEAR +</button>
+        </div>
+        <div class="flex items-end gap-2">
+          <button id="touch-drift"
+            class="glass-hud active:bg-amber-500/35 border-amber-400/40 px-3 h-14 rounded-2xl flex items-center justify-center text-[11px] font-black tracking-wider text-amber-300">DRFT</button>
+          <button id="touch-nitro"
+            class="glass-hud active:bg-sky-500/35 border-sky-400/40 px-3.5 h-16 rounded-2xl flex items-center justify-center text-xs font-black tracking-wider text-sky-300">NOS</button>
+          <button id="touch-brake"
+            class="glass-hud active:bg-red-500/35 border-red-400/40 w-14 h-16 rounded-2xl flex items-center justify-center text-xs font-black text-red-300">BRK</button>
+          <button id="touch-gas"
+            class="glass-hud active:bg-emerald-500/35 border-emerald-400/40 w-16 h-20 rounded-2xl flex items-center justify-center text-xs font-black text-emerald-300">GAS</button>
+        </div>
       </div>
     </div>
   </div>
@@ -661,7 +678,8 @@
       up: false,
       down: false,
       nitro: false,
-      handbrake: false
+      handbrake: false,
+      touchSteer: 0
     };
 
     function createRNG(seed) {
@@ -5732,6 +5750,7 @@
     document.querySelectorAll('.gear-btn').forEach(btn => {
       btn.addEventListener('click', () => {
         game.gearbox = btn.dataset.gearbox;
+        updateMobileControlsVisibility();
         document.querySelectorAll('.gear-btn').forEach(b => {
           const active = b === btn;
           b.classList.toggle('bg-white/15', active);
@@ -5860,12 +5879,113 @@
       el.addEventListener('mouseup', off);
       el.addEventListener('mouseleave', off);
     }
-    bindHoldButton('touch-left', 'left');
-    bindHoldButton('touch-right', 'right');
     bindHoldButton('touch-gas', 'up');
     bindHoldButton('touch-brake', 'down');
     bindHoldButton('touch-nitro', 'nitro');
     bindHoldButton('touch-drift', 'handbrake');
+
+    // Show mobile controls on any touch/coarse-pointer or small screen (portrait & landscape)
+    function updateMobileControlsVisibility() {
+      const mobileEl = document.getElementById('mobile-controls');
+      const manualRow = document.getElementById('touch-manual-row');
+      const isTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0 || window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 768;
+      if (mobileEl) {
+        mobileEl.classList.toggle('hidden', !isTouch);
+        mobileEl.classList.toggle('flex', isTouch);
+      }
+      if (manualRow) {
+        const showMan = game.gearbox === 'manual';
+        manualRow.classList.toggle('hidden', !showMan);
+        manualRow.classList.toggle('flex', showMan);
+      }
+    }
+    updateMobileControlsVisibility();
+    window.addEventListener('resize', updateMobileControlsVisibility);
+
+    document.getElementById('touch-shift-up')?.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      if (game.phase === 'playing' && game.gearbox === 'manual' && player.gear < 6) {
+        player.gear++;
+        camRig.upshiftKick = 1.0;
+        camRig.backfireTimer = 0.24;
+        sound.playShift();
+      }
+    }, { passive: false });
+    document.getElementById('touch-shift-dn')?.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      if (game.phase === 'playing' && game.gearbox === 'manual' && player.gear > 1) {
+        player.gear--;
+        sound.playShift();
+      }
+    }, { passive: false });
+
+    // Interactive Touch Steering Wheel (multi-touch + mouse drag)
+    (() => {
+      const wheel = document.getElementById('touch-wheel');
+      const wheelSvg = document.getElementById('touch-wheel-svg');
+      if (!wheel || !wheelSvg) return;
+      let activeTouchId = null;
+      let draggingMouse = false;
+
+      function applySteerFromClientX(clientX) {
+        const rect = wheel.getBoundingClientRect();
+        const cx = rect.left + rect.width * 0.5;
+        const norm = Math.max(-1, Math.min(1, (clientX - cx) / (rect.width * 0.55)));
+        input.touchSteer = norm;
+        wheelSvg.style.transitionDuration = '0ms';
+        wheelSvg.style.transform = `rotate(${(norm * 105).toFixed(1)}deg)`;
+      }
+
+      function releaseSteer() {
+        activeTouchId = null;
+        draggingMouse = false;
+        input.touchSteer = 0;
+        wheelSvg.style.transitionDuration = '150ms';
+        wheelSvg.style.transform = 'rotate(0deg)';
+      }
+
+      wheel.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        if (activeTouchId === null && e.changedTouches.length > 0) {
+          const t = e.changedTouches[0];
+          activeTouchId = t.identifier;
+          applySteerFromClientX(t.clientX);
+        }
+      }, { passive: false });
+
+      window.addEventListener('touchmove', (e) => {
+        if (activeTouchId === null) return;
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          if (e.changedTouches[i].identifier === activeTouchId) {
+            applySteerFromClientX(e.changedTouches[i].clientX);
+            break;
+          }
+        }
+      }, { passive: true });
+
+      const onTouchEnd = (e) => {
+        if (activeTouchId === null) return;
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          if (e.changedTouches[i].identifier === activeTouchId) {
+            releaseSteer();
+            break;
+          }
+        }
+      };
+      window.addEventListener('touchend', onTouchEnd);
+      window.addEventListener('touchcancel', onTouchEnd);
+
+      wheel.addEventListener('mousedown', (e) => {
+        draggingMouse = true;
+        applySteerFromClientX(e.clientX);
+      });
+      window.addEventListener('mousemove', (e) => {
+        if (draggingMouse) applySteerFromClientX(e.clientX);
+      });
+      window.addEventListener('mouseup', () => {
+        if (draggingMouse) releaseSteer();
+      });
+    })();
 
     // =========================================================================
     // 10. CORE GAME SIMULATION, IMPENETRABLE BARRICADE COLLISION & 120 FPS LOOP
@@ -6089,7 +6209,7 @@
         const targetThrottle = input.up ? 1 : (input.down ? 0 : 0.42);
         const targetBrake = input.down ? 1 : 0;
         const targetHandbrake = input.handbrake ? 1 : 0;
-        const targetSteer = (input.left ? -1 : 0) + (input.right ? 1 : 0);
+        const targetSteer = THREE.MathUtils.clamp((input.left ? -1 : 0) + (input.right ? 1 : 0) + input.touchSteer, -1, 1);
 
         const prevThrottle = player.throttle;
         player.throttle += (targetThrottle - player.throttle) * Math.min(1, dt * 10);
